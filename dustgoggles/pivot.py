@@ -142,6 +142,10 @@ def typed_columns(df, typenames):
 
 def numeric_columns(df):
     """return 'numeric" columns of df."""
+    warnings.warn(
+        "This function is obsoleted by DataFrame.select_dtypes() and will be removed in a future version. "
+        "Use DataFrame.select_dtypes(include='number') instead."
+    )
     return typed_columns(df, ("int", "float"))
 
 
