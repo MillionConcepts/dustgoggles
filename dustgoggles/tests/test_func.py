@@ -1,10 +1,14 @@
+import pickle
 import random
 from functools import partial
+from multiprocessing import get_all_start_methods, get_context
 from operator import add, sub, or_
 
+import pytest
+
 from dustgoggles.func import (
-    catch_interaction, pass_parameters, naturals, zero, triggerize, are_in, is_it, intersection, disjoint, constant,
-    splat
+    catch_interaction, pass_parameters, naturals, zero, triggerize, are_in,
+    is_it, intersection, disjoint, constant, splat, argstop, optionalize
 )
 
 
@@ -104,3 +108,49 @@ def test_splat():
         pass
     assert splat(splattable)(args) == 38
 
+
+@pytest.mark.parametrize("func, args, expected", [
+    (triggerize(zero), (42,), 42),
+    (are_in((1, 2), or_), ([2],), True),
+    (is_it(int, str), ("a",), True),
+    (constant(42), (None,), 42),
+    (splat(sub), ((5, 2),), 3),
+    (argstop(sub, 2), ((5, 2, 1),), 3),
+    (optionalize(int), ("invalid",), None),
+])
+def test_pickle_generated_functions(func, args, expected):
+    restored = pickle.loads(pickle.dumps(func))
+    assert restored(*args) == expected
+
+
+def test_optionalize_forwards_keywords():
+    wrapped = optionalize(dict)
+    assert wrapped(self=1, func=2) == {"self": 1, "func": 2}
+    assert wrapped.__wrapped__ is dict
+
+
+def test_optionalize_method():
+    class Example:
+        @optionalize
+        def double(self, value):
+            return 2 * value
+
+    assert Example().double(3) == 6
+
+
+@optionalize
+def _parse_integer(text: str) -> int:
+    return int(text)
+
+
+def test_pickle_decorated_function():
+    assert pickle.loads(pickle.dumps(_parse_integer)) is _parse_integer
+
+
+@pytest.mark.parametrize("method", [
+    method for method in get_all_start_methods() if method != "fork"
+])
+def test_generated_functions_in_pool(method):
+    with get_context(method).Pool(1) as pool:
+        assert pool.map(splat(add), [(1, 2), (3, 4)]) == [3, 7]
+        assert pool.map(is_it(int), [1, "a"]) == [True, False]

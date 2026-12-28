@@ -6,6 +6,7 @@ import string
 from cytoolz import frequencies, curry, get
 
 from dustgoggles.composition import Composition
+from dustgoggles.func import is_it, optionalize
 
 
 def slurp(path):
@@ -60,6 +61,13 @@ def test_composition_equivalence():
     assert get(
         ['truth', 'universally', 'acknowledged'], result_0
     ) == (27, 3, 20)
+
+
+def test_generated_steps():
+    composition = Composition([optionalize(add), is_it(int)])
+    composition.add_insert(0, 0, 2)
+    assert composition.function_names == ["add", "it_is"]
+    assert composition.execute(3) is True
 
 
 def test_composition_ordering():

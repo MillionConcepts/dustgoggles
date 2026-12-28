@@ -1,8 +1,39 @@
-"""functional utilities and generators"""
-from functools import partial, reduce, wraps
+"""Functional utilities and generators.
+
+Generated callables can be sent to multiprocessing workers when their
+factory arguments (including any callbacks) are picklable.
+"""
+import sys
+from functools import partial, reduce, update_wrapper, wraps
 from itertools import accumulate, repeat
 from operator import add, and_, contains
+from types import MethodType
 from typing import Any, Callable, Collection, Iterable, Sequence
+
+
+class _GeneratedFunction:
+    """Recreate a closure from its factory call when unpickling."""
+
+    def __init__(self, function, factory, *args):
+        update_wrapper(self, function)
+        if hasattr(function, "__wrapped__"):
+            self.__wrapped__ = function.__wrapped__
+        self._function = function
+        self._factory = factory
+        self._args = args
+
+    def __call__(self, /, *args, **kwargs):
+        return self._function(*args, **kwargs)
+
+    def __get__(self, instance, owner=None):
+        return self if instance is None else MethodType(self, instance)
+
+    def __reduce__(self):
+        # A module-level decorator has replaced the original by this name.
+        module = sys.modules.get(self.__module__)
+        if module is not None and vars(module).get(self.__name__) is self:
+            return self.__name__
+        return self._factory, self._args
 
 
 def pass_parameters(func, *args, **kwargs):
@@ -41,7 +72,7 @@ def triggerize(niladic_function: Callable) -> Callable:
         niladic_function()
         return deferred_state
 
-    return trigger
+    return _GeneratedFunction(trigger, triggerize, niladic_function)
 
 
 def are_in(items: Collection, oper: Callable = and_) -> Callable:
@@ -55,7 +86,7 @@ def are_in(items: Collection, oper: Callable = and_) -> Callable:
         inclusion = partial(contains, container)
         return reduce(oper, map(inclusion, items))
 
-    return in_it
+    return _GeneratedFunction(in_it, are_in, items, oper)
 
 
 def is_it(*types: type) -> Callable[[Any], bool]:
@@ -64,7 +95,7 @@ def is_it(*types: type) -> Callable[[Any], bool]:
     def it_is(whatever: Any):
         return isinstance(whatever, types)
 
-    return it_is
+    return _GeneratedFunction(it_is, is_it, *types)
 
 
 def intersection(*iterables: Iterable) -> set:
@@ -82,7 +113,7 @@ def constant(value: Any) -> Callable:
     def return_constant(*_, **__):
         return value
 
-    return return_constant
+    return _GeneratedFunction(return_constant, constant, value)
 
 
 def splat(func: Callable) -> Callable[[Sequence], Any]:
@@ -90,7 +121,7 @@ def splat(func: Callable) -> Callable[[Sequence], Any]:
     def splatified(args: Sequence) -> Any:
         return func(*args)
 
-    return splatified
+    return _GeneratedFunction(splatified, splat, func)
 
 
 def gmap(
@@ -127,7 +158,7 @@ def argstop(func, arg_count=0, unpack=True):
         args = args[:arg_count]
         return func(*args, **kwargs)
 
-    return stopargs
+    return _GeneratedFunction(stopargs, argstop, func, arg_count, unpack)
 
 
 def optionalize(func: Callable, exc_callback: Callable = zero) -> Callable:
@@ -140,4 +171,4 @@ def optionalize(func: Callable, exc_callback: Callable = zero) -> Callable:
             raise
         except Exception as e:
             exc_callback(e)
-    return optionally
+    return _GeneratedFunction(optionally, optionalize, func, exc_callback)
